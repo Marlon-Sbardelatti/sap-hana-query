@@ -1,7 +1,7 @@
 # hana-query
 
 Executa uma consulta SQL em um sistema SAP HANA e imprime colunas e linhas
-no terminal. Projeto independente do TechOps Autonomous Collector.
+no terminal.
 
 ## Preparação
 
