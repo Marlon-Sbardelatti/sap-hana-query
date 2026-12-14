@@ -1,0 +1,82 @@
+# hana-query
+
+Executa uma consulta SQL em um sistema SAP HANA e imprime colunas e linhas
+no terminal. Projeto independente do TechOps Autonomous Collector.
+
+## Preparação
+
+Requisitos: Python 3.13+, `uv` e acesso de rede ao banco (VPN, se necessária).
+
+Na raiz deste repositório:
+
+```sh
+uv sync
+cp systems.example.toml systems.toml
+chmod 600 systems.toml
+```
+
+Edite `systems.toml` com os dados reais. Cada seção representa um sistema:
+
+```toml
+[PRD]
+host = "hana-prd.example.invalid"
+port = 30015
+user = "READ_ONLY_USER"
+password = 'SUBSTITUA_A_SENHA'
+```
+
+Use a porta SQL fornecida pelo administrador para o banco/tenant correto;
+as portas do exemplo são fictícias. Os nomes dos sistemas diferenciam
+maiúsculas de minúsculas. Para adicionar outro sistema, crie outra seção.
+
+## Uso
+
+Crie um arquivo UTF-8, por exemplo `consulta.sql`:
+
+```sql
+SELECT CURRENT_TIMESTAMP AS AGORA FROM DUMMY;
+```
+
+Execute a partir da pasta que contém `systems.toml`:
+
+```sh
+uv run hana-query PRD consulta.sql
+uv run hana-query QAS consulta.sql
+uv run hana-query --help
+```
+
+Após ativar o ambiente virtual do projeto, também pode usar diretamente
+`hana-query PRD consulta.sql`. Caminhos relativos do SQL são resolvidos a
+partir do diretório atual. Use nomes qualificados, como `"SCHEMA"."TABELA"`,
+para consultar um schema diferente do padrão do usuário.
+
+As colunas são separadas por tabulações; textos com tabulações ou quebras
+de linha recebem aspas. `NULL` representa valores nulos. Decimais mantêm
+sua precisão. O resultado é impresso linha a linha, sem carregar todas as
+linhas em uma lista; um resultado vazio imprime somente o cabeçalho.
+
+O código de saída é `0` no sucesso, `1` em falhas de configuração,
+arquivo ou banco e `2` para argumentos inválidos. Erros vão para stderr,
+sem imprimir credenciais, SQL ou mensagens brutas do driver. Se ocorrer
+falha durante a leitura, a saída pode conter um resultado parcial.
+
+## Cuidados
+
+- **Use um usuário com permissão somente de leitura.** O script envia o SQL
+  ao banco sem filtrar comandos; não é uma barreira contra escrita.
+  Uma instrução sem resultado é reportada somente depois de executada.
+- `systems.toml` contém senhas em texto e é ignorado pelo Git.
+  Restrinja permissões com `chmod 600` e não compartilhe o arquivo.
+- Não desative validação de certificados para contornar falhas de conexão.
+  Esta versão usa o padrão de conexão do coletor, sem opções adicionais
+  de TLS, certificados ou autenticação.
+- Não há limite automático de linhas. Restrinja consultas grandes no próprio SQL.
+- A saída pode conter dados sensíveis; tome cuidado ao copiá-la ou redirecioná-la.
+
+## Testes
+
+Sem conexão com banco real e sem dependências extras de teste:
+
+```sh
+uv run python -m unittest discover -s tests -v
+```

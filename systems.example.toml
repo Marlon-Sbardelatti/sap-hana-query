@@ -1,0 +1,13 @@
+# Copie para systems.toml e substitua os valores fictícios.
+# Use a porta SQL do banco/tenant desejado, informada pelo administrador.
+[PRD]
+host = "hana-prd.example.invalid"
+port = 30015
+user = "READ_ONLY_USER"
+password = 'SUBSTITUA_A_SENHA'
+
+[QAS]
+host = "hana-qas.example.invalid"
+port = 30041
+user = "READ_ONLY_USER"
+password = 'SUBSTITUA_A_SENHA'
