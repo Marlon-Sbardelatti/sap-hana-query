@@ -2,8 +2,9 @@ import argparse
 import csv
 import sys
 import tomllib
-from contextlib import closing
+from contextlib import ExitStack, closing
 from pathlib import Path
+from typing import TextIO
 
 from hdbcli import dbapi
 
@@ -35,7 +36,7 @@ def load_system(name: str) -> dict:
     }
 
 
-def run_query(system: dict, query: str) -> None:
+def run_query(system: dict, query: str, log: TextIO | None = None) -> None:
     try:
         connection = dbapi.connect(**system)
     except dbapi.Error:
@@ -46,10 +47,17 @@ def run_query(system: dict, query: str) -> None:
             cursor.execute(query)
             if cursor.description is None:
                 raise ValueError("A instrução SQL não retornou colunas. Utilize uma consulta.")
-            output = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")
-            output.writerow(column[0] for column in cursor.description)
+            outputs = [
+                csv.writer(stream, delimiter="\t", lineterminator="\n")
+                for stream in (sys.stdout, log) if stream is not None
+            ]
+            columns = [column[0] for column in cursor.description]
+            for output in outputs:
+                output.writerow(columns)
             for row in cursor:
-                output.writerow("NULL" if value is None else value for value in row)
+                values = ["NULL" if value is None else value for value in row]
+                for output in outputs:
+                    output.writerow(values)
 
 
 def main() -> None:
@@ -58,21 +66,36 @@ def main() -> None:
     )
     parser.add_argument("system", help="Nome da seção em systems.toml, por exemplo PRD")
     parser.add_argument("sql_file", type=Path, help="Arquivo UTF-8 contendo uma consulta SQL")
+    parser.add_argument(
+        "--log", type=Path,
+        help="Acrescenta resultados e erros ao arquivo UTF-8, mantendo a saída no terminal",
+    )
     args = parser.parse_args()
 
     try:
-        system = load_system(args.system)
-        try:
-            query = args.sql_file.read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
-            raise ValueError("Não foi possível ler o arquivo SQL como UTF-8.") from None
-        if not query.strip():
-            raise ValueError("O arquivo SQL está vazio.")
-        run_query(system, query)
-    except ValueError as error:
-        print(f"Erro: {error}", file=sys.stderr)
-        raise SystemExit(1) from None
-    except dbapi.Error:
-        print("Erro: falha na execução/leitura da consulta ou no fechamento dos recursos HANA.",
-              file=sys.stderr)
+        with ExitStack() as stack:
+            log = (
+                stack.enter_context(args.log.open("a", encoding="utf-8"))
+                if args.log else None
+            )
+            try:
+                system = load_system(args.system)
+                try:
+                    query = args.sql_file.read_text(encoding="utf-8")
+                except (OSError, UnicodeError):
+                    raise ValueError("Não foi possível ler o arquivo SQL como UTF-8.") from None
+                if not query.strip():
+                    raise ValueError("O arquivo SQL está vazio.")
+                run_query(system, query, log)
+            except (ValueError, dbapi.Error) as error:
+                message = (
+                    str(error) if isinstance(error, ValueError) else
+                    "falha na execução/leitura da consulta ou no fechamento dos recursos HANA."
+                )
+                for stream in (sys.stderr, log):
+                    if stream is not None:
+                        print(f"Erro: {message}", file=stream)
+                raise SystemExit(1) from None
+    except OSError:
+        print("Erro: falha de E/S ao abrir, escrever ou fechar a saída/log.", file=sys.stderr)
         raise SystemExit(1) from None

@@ -11,3 +11,5 @@ wheels/
 
 # Credenciais locais
 systems.toml
+
+consulta.sql

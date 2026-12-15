@@ -78,6 +78,65 @@ class HanaQueryTests(unittest.TestCase):
         self.assertEqual(self.connect.call_args.kwargs["address"], "qas.example.invalid")
         self.assertEqual(self.connect.call_args.kwargs["port"], 30041)
 
+    def test_log_copies_output_and_appends_to_existing_file(self):
+        Path("consulta.log").write_text("execução anterior\n", encoding="utf-8")
+        code, output, errors = self.run_cli(
+            "PRD", "consulta.sql", "--log", "consulta.log"
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(output, "TOTAL\tNOTA\n123.4500\tNULL\n")
+        self.assertEqual(errors, "")
+        self.assertEqual(
+            Path("consulta.log").read_text(encoding="utf-8"),
+            "execução anterior\nTOTAL\tNOTA\n123.4500\tNULL\n",
+        )
+
+    def test_log_copies_errors_without_leaking_credentials(self):
+        for failure in ("connection", "query", "config"):
+            with self.subTest(failure=failure):
+                self.connect.side_effect = (
+                    dbapi.Error("secret-for-test") if failure == "connection" else None
+                )
+                self.cursor.execute.side_effect = (
+                    dbapi.Error("secret-for-test") if failure == "query" else None
+                )
+                system = "MISSING" if failure == "config" else "PRD"
+                log = Path(f"{failure}.log")
+                code, output, errors = self.run_cli(
+                    system, "consulta.sql", "--log", str(log)
+                )
+                self.assertEqual(code, 1)
+                self.assertEqual(output, "")
+                self.assertTrue(errors)
+                self.assertEqual(log.read_text(encoding="utf-8"), errors)
+                self.assertNotIn("secret-for-test", errors)
+
+    def test_log_keeps_partial_output_before_fetch_error(self):
+        def rows():
+            yield (Decimal("123.4500"), None)
+            raise dbapi.Error("secret-for-test")
+
+        self.cursor.__iter__.side_effect = rows
+        code, output, errors = self.run_cli(
+            "PRD", "consulta.sql", "--log", "consulta.log"
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(output, "TOTAL\tNOTA\n123.4500\tNULL\n")
+        self.assertTrue(errors)
+        self.assertEqual(
+            Path("consulta.log").read_text(encoding="utf-8"), output + errors
+        )
+        self.assertNotIn("secret-for-test", errors)
+
+    def test_unwritable_log_does_not_connect(self):
+        code, output, errors = self.run_cli(
+            "PRD", "consulta.sql", "--log", "missing/consulta.log"
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(output, "")
+        self.assertIn("log", errors)
+        self.connect.assert_not_called()
+
     def test_empty_result_still_prints_headers(self):
         self.cursor.__iter__.return_value = iter([])
         code, output, errors = self.run_cli("PRD", "consulta.sql")

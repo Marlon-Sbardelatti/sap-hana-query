@@ -42,6 +42,7 @@ Execute a partir da pasta que contém `systems.toml`:
 ```sh
 uv run hana-query PRD consulta.sql
 uv run hana-query QAS consulta.sql
+uv run hana-query S4P consulta.sql --log consulta.log
 uv run hana-query --help
 ```
 
@@ -60,6 +61,13 @@ arquivo ou banco e `2` para argumentos inválidos. Erros vão para stderr,
 sem imprimir credenciais, SQL ou mensagens brutas do driver. Se ocorrer
 falha durante a leitura, a saída pode conter um resultado parcial.
 
+Com `--log arquivo.log`, os resultados e as mensagens de erro da execução
+também são gravados no arquivo em UTF-8, mantendo a saída no terminal.
+O arquivo é criado se não existir; novas execuções acrescentam conteúdo,
+sem apagar o anterior. A pasta de destino precisa existir. Erros de argumentos
+e ajuda ficam somente no terminal; falhas de E/S no log são reportadas no terminal
+com código de saída `1`.
+
 ## Cuidados
 
 - **Use um usuário com permissão somente de leitura.** O script envia o SQL
@@ -72,6 +80,7 @@ falha durante a leitura, a saída pode conter um resultado parcial.
   de TLS, certificados ou autenticação.
 - Não há limite automático de linhas. Restrinja consultas grandes no próprio SQL.
 - A saída pode conter dados sensíveis; tome cuidado ao copiá-la ou redirecioná-la.
+  O mesmo vale para os arquivos gerados por `--log`; restrinja o acesso a eles.
 
 ## Testes
 
