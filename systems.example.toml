@@ -6,6 +6,13 @@ port = 30015
 user = "READ_ONLY_USER"
 password = 'SUBSTITUA_A_SENHA'
 
+[W4P]
+host = "hana-w4p.example.invalid"
+port = 30015
+user = "READ_ONLY_USER"
+password = 'SUBSTITUA_A_SENHA'
+cds_client = "100"
+
 [QAS]
 host = "hana-qas.example.invalid"
 port = 30041

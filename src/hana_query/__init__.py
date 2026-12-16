@@ -28,15 +28,25 @@ def load_system(name: str) -> dict:
     port = system.get("port")
     if type(port) is not int or not 1 <= port <= 65535:
         raise ValueError("O campo port deve ser um inteiro entre 1 e 65535.")
+    if "cds_client" in system:
+        client = system["cds_client"]
+        if (
+            not isinstance(client, str) or len(client) != 3
+            or not client.isascii() or not client.isdecimal()
+        ):
+            raise ValueError("O campo cds_client deve ser um texto com três dígitos de 0 a 9.")
     return {
         "address": system["host"],
         "port": port,
         "user": system["user"],
         "password": system["password"],
+        **({"cds_client": client} if "cds_client" in system else {}),
     }
 
 
 def run_query(system: dict, query: str, log: TextIO | None = None) -> None:
+    system = system.copy()
+    client = system.pop("cds_client", None)
     try:
         connection = dbapi.connect(**system)
     except dbapi.Error:
@@ -44,6 +54,8 @@ def run_query(system: dict, query: str, log: TextIO | None = None) -> None:
 
     with closing(connection):
         with closing(connection.cursor()) as cursor:
+            if client is not None:
+                cursor.execute(f"SET 'CDS_CLIENT' = '{client}'")
             cursor.execute(query)
             if cursor.description is None:
                 raise ValueError("A instrução SQL não retornou colunas. Utilize uma consulta.")

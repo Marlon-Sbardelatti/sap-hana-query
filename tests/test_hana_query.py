@@ -6,7 +6,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from decimal import Decimal
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from hdbcli import dbapi
 
@@ -77,6 +77,43 @@ class HanaQueryTests(unittest.TestCase):
         self.connect.assert_called_once()
         self.assertEqual(self.connect.call_args.kwargs["address"], "qas.example.invalid")
         self.assertEqual(self.connect.call_args.kwargs["port"], 30041)
+
+    def test_sets_cds_client_before_query_without_changing_output(self):
+        Path("systems.toml").write_text(CONFIG + '\ncds_client = "100"\n', encoding="utf-8")
+        code, output, errors = self.run_cli("QAS", "consulta.sql")
+        self.assertEqual(code, 0)
+        self.assertEqual(output, "TOTAL\tNOTA\n123.4500\tNULL\n")
+        self.assertEqual(errors, "")
+        self.assertEqual(self.cursor.execute.call_args_list, [
+            call("SET 'CDS_CLIENT' = '100'"),
+            call("SELECT * FROM DUMMY"),
+        ])
+        self.assertNotIn("cds_client", self.connect.call_args.kwargs)
+
+    def test_invalid_cds_client_does_not_connect(self):
+        for value in ('100', 'true', '""', '" "', '"10"', '"1000"',
+                      '"abc"', '"１００"', '"100\\n"', '"100\' OR \'1\'=\'1"'):
+            with self.subTest(value=value):
+                Path("systems.toml").write_text(
+                    CONFIG + f"\ncds_client = {value}\n", encoding="utf-8"
+                )
+                code, output, errors = self.run_cli("QAS", "consulta.sql")
+                self.assertEqual(code, 1)
+                self.assertEqual(output, "")
+                self.assertIn("cds_client", errors)
+                self.connect.assert_not_called()
+
+    def test_cds_client_failure_stops_query_and_closes_resources(self):
+        Path("systems.toml").write_text(CONFIG + '\ncds_client = "100"\n', encoding="utf-8")
+        self.cursor.execute.side_effect = dbapi.Error("secret-for-test")
+        code, output, errors = self.run_cli("QAS", "consulta.sql")
+        self.assertEqual(code, 1)
+        self.assertEqual(output, "")
+        self.assertTrue(errors)
+        self.assertNotIn("secret-for-test", errors)
+        self.cursor.execute.assert_called_once_with("SET 'CDS_CLIENT' = '100'")
+        self.cursor.close.assert_called_once()
+        self.connection.close.assert_called_once()
 
     def test_log_copies_output_and_appends_to_existing_file(self):
         Path("consulta.log").write_text("execução anterior\n", encoding="utf-8")

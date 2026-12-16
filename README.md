@@ -29,6 +29,18 @@ Use a porta SQL fornecida pelo administrador para o banco/tenant correto;
 as portas do exemplo são fictícias. Os nomes dos sistemas diferenciam
 maiúsculas de minúsculas. Para adicionar outro sistema, crie outra seção.
 
+Para sistemas que exigem `CDS_CLIENT`, como o W4P para consultar
+`/AB4/CWS_GHQ_CE_FC_MONI_D`, adicione à seção correspondente:
+
+```toml
+cds_client = "100"
+```
+
+O campo é opcional e deve ser um texto com exatamente três dígitos de `0` a `9`.
+Quando presente, o programa executa `SET 'CDS_CLIENT' = '100'` (com o valor
+configurado) na mesma conexão, antes da consulta. Se o `SET` falhar, a consulta
+não é executada. Sistemas sem o campo mantêm o comportamento anterior.
+
 ## Uso
 
 Crie um arquivo UTF-8, por exemplo `consulta.sql`:
