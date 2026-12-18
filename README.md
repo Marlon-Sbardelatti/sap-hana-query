@@ -80,6 +80,13 @@ sem apagar o anterior. A pasta de destino precisa existir. Erros de argumentos
 e ajuda ficam somente no terminal; falhas de E/S no log são reportadas no terminal
 com código de saída `1`.
 
+As execuções no log são separadas por uma linha em branco. Após cada consulta,
+o arquivo recebe uma linha como `Tempo da consulta: 0.237 s`, sem alterar a
+saída do terminal. O tempo inclui execução, transferência, leitura e escrita
+dos resultados, mas exclui conexão, configuração de `CDS_CLIENT` e fechamento
+dos recursos. Se a execução ou leitura falhar, registra o tempo até a falha;
+falhas anteriores ao envio da consulta não recebem duração.
+
 ## Cuidados
 
 - **Use um usuário com permissão somente de leitura.** O script envia o SQL

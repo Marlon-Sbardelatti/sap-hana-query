@@ -1,6 +1,7 @@
 import argparse
 import csv
 import sys
+import time
 import tomllib
 from contextlib import ExitStack, closing
 from pathlib import Path
@@ -56,20 +57,28 @@ def run_query(system: dict, query: str, log: TextIO | None = None) -> None:
         with closing(connection.cursor()) as cursor:
             if client is not None:
                 cursor.execute(f"SET 'CDS_CLIENT' = '{client}'")
-            cursor.execute(query)
-            if cursor.description is None:
-                raise ValueError("A instrução SQL não retornou colunas. Utilize uma consulta.")
-            outputs = [
-                csv.writer(stream, delimiter="\t", lineterminator="\n")
-                for stream in (sys.stdout, log) if stream is not None
-            ]
-            columns = [column[0] for column in cursor.description]
-            for output in outputs:
-                output.writerow(columns)
-            for row in cursor:
-                values = ["NULL" if value is None else value for value in row]
+            start = time.perf_counter()
+            try:
+                cursor.execute(query)
+                if cursor.description is None:
+                    raise ValueError("A instrução SQL não retornou colunas. Utilize uma consulta.")
+                outputs = [
+                    csv.writer(stream, delimiter="\t", lineterminator="\n")
+                    for stream in (sys.stdout, log) if stream is not None
+                ]
+                columns = [column[0] for column in cursor.description]
                 for output in outputs:
-                    output.writerow(values)
+                    output.writerow(columns)
+                for row in cursor:
+                    values = ["NULL" if value is None else value for value in row]
+                    for output in outputs:
+                        output.writerow(values)
+                if log is not None:
+                    log.flush()
+            finally:
+                if log is not None:
+                    elapsed = time.perf_counter() - start
+                    print(f"Tempo da consulta: {elapsed:.3f} s", file=log)
 
 
 def main() -> None:
@@ -90,6 +99,8 @@ def main() -> None:
                 stack.enter_context(args.log.open("a", encoding="utf-8"))
                 if args.log else None
             )
+            if log is not None and log.tell():
+                print(file=log)
             try:
                 system = load_system(args.system)
                 try:

@@ -38,6 +38,7 @@ class HanaQueryTests(unittest.TestCase):
         Path("systems.toml").write_text(CONFIG, encoding="utf-8")
         Path("consulta.sql").write_text("SELECT * FROM DUMMY", encoding="utf-8")
         self.connect = self.enterContext(patch("hdbcli.dbapi.connect"))
+        self.clock = self.enterContext(patch("time.perf_counter", return_value=10.0))
         self.connection = self.connect.return_value
         self.cursor = self.connection.cursor.return_value
         self.cursor.description = [
@@ -125,7 +126,62 @@ class HanaQueryTests(unittest.TestCase):
         self.assertEqual(errors, "")
         self.assertEqual(
             Path("consulta.log").read_text(encoding="utf-8"),
-            "execução anterior\nTOTAL\tNOTA\n123.4500\tNULL\n",
+            "execução anterior\n\nTOTAL\tNOTA\n123.4500\tNULL\n"
+            "Tempo da consulta: 0.000 s\n",
+        )
+
+    def test_log_records_query_and_fetch_time_but_not_setup_or_cleanup(self):
+        Path("systems.toml").write_text(CONFIG + '\ncds_client = "100"\n', encoding="utf-8")
+
+        def execute(query):
+            self.clock.return_value = 20.0 if query.startswith("SET ") else 20.25
+
+        def rows():
+            yield (Decimal("123.4500"), None)
+            self.clock.return_value = 21.237
+
+        self.cursor.execute.side_effect = execute
+        self.cursor.__iter__.side_effect = rows
+        self.cursor.close.side_effect = lambda: setattr(self.clock, "return_value", 99.0)
+        code, output, errors = self.run_cli("QAS", "consulta.sql", "--log", "consulta.log")
+        self.assertEqual(code, 0)
+        self.assertEqual(output, "TOTAL\tNOTA\n123.4500\tNULL\n")
+        self.assertEqual(errors, "")
+        self.assertEqual(
+            Path("consulta.log").read_text(encoding="utf-8"),
+            output + "Tempo da consulta: 1.237 s\n",
+        )
+
+    def test_log_separates_consecutive_executions_without_leading_blank_line(self):
+        Path("consulta.log").touch()
+        self.cursor.__iter__.side_effect = lambda: iter([(Decimal("123.4500"), None)])
+        for _ in range(2):
+            code, output, errors = self.run_cli("PRD", "consulta.sql", "--log", "consulta.log")
+            self.assertEqual(code, 0)
+            self.assertEqual(errors, "")
+        entry = output + "Tempo da consulta: 0.000 s\n"
+        self.assertEqual(
+            Path("consulta.log").read_text(encoding="utf-8"), entry + "\n" + entry
+        )
+
+    def test_log_records_time_for_empty_result(self):
+        self.cursor.__iter__.return_value = iter([])
+        code, output, errors = self.run_cli("PRD", "consulta.sql", "--log", "consulta.log")
+        self.assertEqual(code, 0)
+        self.assertEqual(output, "TOTAL\tNOTA\n")
+        self.assertEqual(errors, "")
+        self.assertEqual(
+            Path("consulta.log").read_text(encoding="utf-8"),
+            output + "Tempo da consulta: 0.000 s\n",
+        )
+
+    def test_log_separates_failed_executions(self):
+        for _ in range(2):
+            code, output, errors = self.run_cli("MISSING", "consulta.sql", "--log", "consulta.log")
+            self.assertEqual(code, 1)
+            self.assertEqual(output, "")
+        self.assertEqual(
+            Path("consulta.log").read_text(encoding="utf-8"), errors + "\n" + errors
         )
 
     def test_log_copies_errors_without_leaking_credentials(self):
@@ -145,7 +201,8 @@ class HanaQueryTests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertEqual(output, "")
                 self.assertTrue(errors)
-                self.assertEqual(log.read_text(encoding="utf-8"), errors)
+                timing = "Tempo da consulta: 0.000 s\n" if failure == "query" else ""
+                self.assertEqual(log.read_text(encoding="utf-8"), timing + errors)
                 self.assertNotIn("secret-for-test", errors)
 
     def test_log_keeps_partial_output_before_fetch_error(self):
@@ -161,7 +218,8 @@ class HanaQueryTests(unittest.TestCase):
         self.assertEqual(output, "TOTAL\tNOTA\n123.4500\tNULL\n")
         self.assertTrue(errors)
         self.assertEqual(
-            Path("consulta.log").read_text(encoding="utf-8"), output + errors
+            Path("consulta.log").read_text(encoding="utf-8"),
+            output + "Tempo da consulta: 0.000 s\n" + errors,
         )
         self.assertNotIn("secret-for-test", errors)
 
